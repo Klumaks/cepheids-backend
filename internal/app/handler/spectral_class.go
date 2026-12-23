@@ -3,6 +3,7 @@ package handler
 import (
 	"cepheids-backend/internal/app/ds"
 	"cepheids-backend/internal/app/repository"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"github.com/gin-gonic/gin"
@@ -18,8 +19,8 @@ import (
 
 type CepheidPublication struct {
 	Description string   `json:"description" example:"Калибровка зависимости период–светимость"`
-	PlSlope     *float64 `json:"pl_slope" binding:"required" example:"-2.76"`
-	PlIntercept *float64 `json:"pl_intercept" binding:"required" example:"-1.4"`
+	PlSlope     *float64 `json:"pl_slope" example:"-2.76" extensions:"x-nullable"`
+	PlIntercept *float64 `json:"pl_intercept" example:"-1.4" extensions:"x-nullable"`
 }
 type CepheidLike struct {
 	Like *int `json:"like" binding:"required" example:"1"`
@@ -92,6 +93,10 @@ func cepheidRange(ctx *gin.Context, name string) (*float64, bool) {
 // @Param max_slope query number false "Максимальный наклон"
 // @Param min_b query number false "Минимальный свободный член"
 // @Param max_b query number false "Максимальный свободный член"
+// @Param page query int false "Номер страницы (по умолчанию 1)" minimum(1)
+// @Param limit query int false "Размер страницы (по умолчанию 12)" minimum(1) maximum(100)
+// @Header 200 {integer} X-Total-Count "Количество отфильтрованных карточек"
+// @Header 200 {string} X-Cepheid-Bounds "JSON с глобальными границами коэффициентов"
 // @Success 200 {array} ds.SpectralClass
 // @Failure 400 "Некорректный диапазон"
 // @Failure 500 "Ошибка БД"
@@ -117,7 +122,15 @@ func (h *Handler) GetCepheids(ctx *gin.Context) {
 		ctx.Status(http.StatusBadRequest)
 		return
 	}
-	classes, err := h.Repository.GetFilteredClasses(minSlope, maxSlope, minB, maxB)
+	page, ok := cepheidPageParam(ctx, "page", 1, 10000000)
+	if !ok {
+		return
+	}
+	limit, ok := cepheidPageParam(ctx, "limit", 12, 100)
+	if !ok {
+		return
+	}
+	classes, total, bounds, err := h.Repository.GetCepheidPage(minSlope, maxSlope, minB, maxB, page, limit)
 	if err != nil {
 		cepheidRepositoryError(ctx, err)
 		return
@@ -128,11 +141,14 @@ func (h *Handler) GetCepheids(ctx *gin.Context) {
 			return
 		}
 	}
+	ctx.Header("X-Total-Count", strconv.FormatInt(total, 10))
+	encoded, _ := json.Marshal(map[string]*float64{"min_slope": bounds.MinSlope, "max_slope": bounds.MaxSlope, "min_b": bounds.MinB, "max_b": bounds.MaxB})
+	ctx.Header("X-Cepheid-Bounds", string(encoded))
 	ctx.JSON(http.StatusOK, classes)
 }
 
 // GetFeed godoc
-// @Summary Первый опубликованный спектральный класс
+// @Summary Первая карточка случайной ленты
 // @Tags Спектральные классы
 // @Produce json
 // @Success 200 {object} ds.SpectralClass
@@ -140,7 +156,7 @@ func (h *Handler) GetCepheids(ctx *gin.Context) {
 // @Failure 500 "Ошибка БД"
 // @Router /cepheids/feed [get]
 func (h *Handler) GetFeed(ctx *gin.Context) {
-	c, err := h.Repository.GetFirstClass()
+	c, err := h.sessionFeed(ctx, 0)
 	if err != nil {
 		cepheidRepositoryError(ctx, err)
 		return
@@ -157,7 +173,7 @@ func (h *Handler) GetFeed(ctx *gin.Context) {
 // @Tags Спектральные классы
 // @Produce json
 // @Param id path int true "ID спектрального класса"
-// @Param next query boolean false "Следующий опубликованный класс; в конце переход к первому"
+// @Param next query boolean false "Следующая карточка текущего набора; после конца новый набор"
 // @Success 200 {object} ds.SpectralClass
 // @Failure 400 "Некорректный ID"
 // @Failure 404 "Класс не найден"
@@ -171,7 +187,7 @@ func (h *Handler) GetFeedByID(ctx *gin.Context) {
 	var c ds.SpectralClass
 	var err error
 	if ctx.Query("next") == "true" {
-		c, err = h.Repository.GetNextClass(id)
+		c, err = h.sessionFeed(ctx, id)
 	} else {
 		c, err = h.Repository.GetClassByID(id)
 	}
@@ -303,11 +319,11 @@ func (h *Handler) PublishCepheid(ctx *gin.Context) {
 		return
 	}
 	var req CepheidPublication
-	if ctx.ShouldBindJSON(&req) != nil || req.PlSlope == nil || req.PlIntercept == nil || utf8.RuneCountInString(req.Description) > 500 {
+	if ctx.ShouldBindJSON(&req) != nil || utf8.RuneCountInString(req.Description) > 500 {
 		ctx.Status(http.StatusBadRequest)
 		return
 	}
-	if err := h.Repository.PublishClass(id, GetCurrentUserID(ctx), req.Description, *req.PlSlope, *req.PlIntercept); err != nil {
+	if err := h.Repository.PublishClass(id, GetCurrentUserID(ctx), req.Description, req.PlSlope, req.PlIntercept); err != nil {
 		cepheidRepositoryError(ctx, err)
 		return
 	}

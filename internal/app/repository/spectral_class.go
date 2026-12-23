@@ -33,9 +33,24 @@ func (r *Repository) GetDraftClass(creatorID uint) (ds.SpectralClass, error) {
 	err := r.db.Where("status = ? AND creator_id = ?", ds.StatusDraft, creatorID).First(&c).Error
 	return c, err
 }
+
+type CepheidBounds struct {
+	MinSlope *float64
+	MaxSlope *float64
+	MinB     *float64
+	MaxB     *float64
+}
+
 func (r *Repository) GetFilteredClasses(minSlope, maxSlope, minB, maxB *float64) ([]ds.SpectralClass, error) {
+	classes, _, _, err := r.GetCepheidPage(minSlope, maxSlope, minB, maxB, 1, 100)
+	return classes, err
+}
+
+func (r *Repository) GetCepheidPage(minSlope, maxSlope, minB, maxB *float64, page, limit int) ([]ds.SpectralClass, int64, CepheidBounds, error) {
 	classes := make([]ds.SpectralClass, 0)
-	query := r.db.Where("status = ?", ds.StatusPublished)
+	var total int64
+	var bounds CepheidBounds
+	query := r.db.Model(&ds.SpectralClass{}).Where("status = ?", ds.StatusPublished)
 	if minSlope != nil {
 		query = query.Where("pl_slope >= ?", *minSlope)
 	}
@@ -48,15 +63,33 @@ func (r *Repository) GetFilteredClasses(minSlope, maxSlope, minB, maxB *float64)
 	if maxB != nil {
 		query = query.Where("pl_intercept <= ?", *maxB)
 	}
-	err := query.Order("id asc").Find(&classes).Error
-	return classes, err
+	if err := query.Count(&total).Error; err != nil {
+		return nil, 0, bounds, err
+	}
+	if err := r.db.Model(&ds.SpectralClass{}).Where("status = ?", ds.StatusPublished).
+		Select("min(pl_slope) AS min_slope, max(pl_slope) AS max_slope, min(pl_intercept) AS min_b, max(pl_intercept) AS max_b").Scan(&bounds).Error; err != nil {
+		return nil, 0, bounds, err
+	}
+	err := query.Order("id asc").Offset((page - 1) * limit).Limit(limit).Find(&classes).Error
+	return classes, total, bounds, err
 }
+
+func (r *Repository) RandomPublishedIDs(limit int, exclude []int) ([]int, error) {
+	ids := make([]int, 0)
+	query := r.db.Model(&ds.SpectralClass{}).Where("status = ?", ds.StatusPublished)
+	if len(exclude) > 0 {
+		query = query.Where("id NOT IN ?", exclude)
+	}
+	err := query.Order("random()").Limit(limit).Pluck("id", &ids).Error
+	return ids, err
+}
+
 func (r *Repository) CreateCepheid(creatorID uint, name, imageKey, videoKey string) (ds.SpectralClass, error) {
 	c := ds.SpectralClass{Status: ds.StatusDraft, Name: name, ImageKey: imageKey, VideoKey: videoKey, CreatorID: creatorID}
 	err := r.db.Create(&c).Error
 	return c, err
 }
-func (r *Repository) PublishClass(id int, creatorID uint, description string, plSlope, plIntercept float64) error {
+func (r *Repository) PublishClass(id int, creatorID uint, description string, plSlope, plIntercept *float64) error {
 	return r.db.Transaction(func(tx *gorm.DB) error {
 		var c ds.SpectralClass
 		if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).Where("id = ? AND status != ?", id, ds.StatusDeleted).First(&c).Error; err != nil {

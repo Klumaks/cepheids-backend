@@ -5,12 +5,14 @@ import (
 	"cepheids-backend/internal/app/repository"
 	"cepheids-backend/internal/pkg"
 	"github.com/gin-gonic/gin"
+	"github.com/redis/go-redis/v9"
 )
 
 type Handler struct {
 	Repository    *repository.Repository
 	MinioClient   *pkg.MinioClient
 	CepheidTokens *auth.CepheidTokens
+	FeedRedis     *redis.Client
 }
 
 func NewHandler(r *repository.Repository, minioClient *pkg.MinioClient, tokens *auth.CepheidTokens) *Handler {

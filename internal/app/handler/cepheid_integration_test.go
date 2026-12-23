@@ -135,47 +135,45 @@ func TestCepheidLab4Integration(t *testing.T) {
 	call("GET", "/api/cepheids/draft", "broken", "", 401)
 	call("GET", "/api/cepheids/draft", firstToken, "", 404)
 	call("GET", "/api/cepheids", "broken", "", 200)
-	create := func(token string, withMedia bool, want int) ds.SpectralClass {
+	create := func(token string, want int, mediaKinds ...string) ds.SpectralClass {
 		var body bytes.Buffer
 		form := multipart.NewWriter(&body)
 		form.WriteField("name", "Cepheid F calibration")
 		form.WriteField("creator_id", fmt.Sprint(second.ID))
-		if withMedia {
-			for _, kind := range []string{"image", "video"} {
-				extension := ".jpg"
-				if kind == "video" {
-					extension = ".mp4"
-				}
-				data, err := os.ReadFile("../../../resources/img/default" + extension)
-				if err != nil {
-					t.Fatal(err)
-				}
-				part, err := form.CreateFormFile(kind, "default"+extension)
-				if err != nil {
-					t.Fatal(err)
-				}
-				part.Write(data)
+		for _, kind := range mediaKinds {
+			extension := ".jpg"
+			if kind == "video" {
+				extension = ".mp4"
 			}
+			data, err := os.ReadFile("../../../resources/img/default" + extension)
+			if err != nil {
+				t.Fatal(err)
+			}
+			part, err := form.CreateFormFile(kind, "default"+extension)
+			if err != nil {
+				t.Fatal(err)
+			}
+			part.Write(data)
 		}
 		form.Close()
 		var c ds.SpectralClass
 		json.Unmarshal(send("POST", "/api/cepheids", token, &body, form.FormDataContentType(), want), &c)
 		return c
 	}
-	c := create(firstToken, true, 201)
+	c := create(firstToken, 201, "image", "video")
 	if c.CreatorID != first.ID || c.ImageKey == "" || c.VideoKey == "" {
 		t.Fatal("creator or media incorrect")
 	}
 	t.Cleanup(func() { media.RemoveFile(c.ImageKey); media.RemoveFile(c.VideoKey) })
 	call("GET", "/api/cepheids/draft", firstToken, "", 200)
-	create(firstToken, false, 409)
-	other := create(secondToken, false, 201)
+	create(firstToken, 409)
+	other := create(secondToken, 201)
 	if other.CreatorID != second.ID {
 		t.Fatal("wrong second creator")
 	}
 	call("PUT", fmt.Sprintf("/api/cepheids/%d/publish", c.ID), secondToken, publication, 403)
 	call("DELETE", fmt.Sprintf("/api/cepheids/%d", c.ID), secondToken, "", 403)
-	call("PUT", fmt.Sprintf("/api/cepheids/%d/publish", c.ID), firstToken, "{}", 400)
+	call("PUT", fmt.Sprintf("/api/cepheids/%d/publish", c.ID), firstToken, `{"pl_slope":"invalid"}`, 400)
 	published := call("PUT", fmt.Sprintf("/api/cepheids/%d/publish", c.ID), firstToken, publication, 200)
 	var updated ds.SpectralClass
 	json.Unmarshal(published, &updated)
@@ -196,7 +194,7 @@ func TestCepheidLab4Integration(t *testing.T) {
 	call("GET", fmt.Sprintf("/api/cepheids/feed/%d?next=true", c.ID), "", "", 200)
 	likePath := fmt.Sprintf("/api/cepheids/%d/like", c.ID)
 	call("POST", likePath, firstToken, "{\"like\":2}", 400)
-	call("POST", likePath, firstToken, "{}", 400)
+	call("POST", likePath, firstToken, `{"pl_slope":"invalid"}`, 400)
 	call("POST", likePath, firstToken, "{\"like\":1}", 200)
 	call("POST", likePath, firstToken, "{\"like\":1}", 200)
 	var liked ds.SpectralClass
@@ -222,6 +220,22 @@ func TestCepheidLab4Integration(t *testing.T) {
 	call("POST", likePath, firstToken, "{\"like\":1}", 404)
 	call("DELETE", fmt.Sprintf("/api/cepheids/%d", c.ID), firstToken, "", 404)
 	call("GET", "/api/cepheids/feed", "", "", 404)
+
+	var optional ds.SpectralClass
+	json.Unmarshal(call("PUT", fmt.Sprintf("/api/cepheids/%d/publish", other.ID), secondToken, "{}", 200), &optional)
+	if optional.PlSlope != nil || optional.PlIntercept != nil || optional.ImageKey != "" || optional.VideoKey != "" {
+		t.Fatal("publication without optional fields should have no coefficients or media")
+	}
+	zero := create(secondToken, 201, "image")
+	if zero.ImageKey == "" || zero.VideoKey != "" {
+		t.Fatal("draft with only an image should have no video key")
+	}
+	t.Cleanup(func() { media.RemoveFile(zero.ImageKey) })
+	json.Unmarshal(call("PUT", fmt.Sprintf("/api/cepheids/%d/publish", zero.ID), secondToken,
+		`{"pl_slope":0,"pl_intercept":null}`, 200), &optional)
+	if optional.PlSlope == nil || *optional.PlSlope != 0 || optional.PlIntercept != nil {
+		t.Fatal("publication should preserve zero and a null coefficient independently")
+	}
 
 	// Competing draft creations must be resolved by the PostgreSQL unique index.
 	third := register("third_" + suffix)

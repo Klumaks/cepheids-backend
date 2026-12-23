@@ -48,6 +48,21 @@ const docTemplate = `{
                         "description": "Максимальный свободный член",
                         "name": "max_b",
                         "in": "query"
+                    },
+                    {
+                        "minimum": 1,
+                        "type": "integer",
+                        "description": "Номер страницы (по умолчанию 1)",
+                        "name": "page",
+                        "in": "query"
+                    },
+                    {
+                        "maximum": 100,
+                        "minimum": 1,
+                        "type": "integer",
+                        "description": "Размер страницы (по умолчанию 12)",
+                        "name": "limit",
+                        "in": "query"
                     }
                 ],
                 "responses": {
@@ -174,7 +189,7 @@ const docTemplate = `{
                 "tags": [
                     "Спектральные классы"
                 ],
-                "summary": "Первый опубликованный спектральный класс",
+                "summary": "Первая карточка случайной ленты",
                 "responses": {
                     "200": {
                         "description": "OK",
@@ -210,7 +225,7 @@ const docTemplate = `{
                     },
                     {
                         "type": "boolean",
-                        "description": "Следующий опубликованный класс; в конце переход к первому",
+                        "description": "Следующая карточка текущего набора; после конца новый набор",
                         "name": "next",
                         "in": "query"
                     }
@@ -618,10 +633,6 @@ const docTemplate = `{
         },
         "handler.CepheidPublication": {
             "type": "object",
-            "required": [
-                "pl_intercept",
-                "pl_slope"
-            ],
             "properties": {
                 "description": {
                     "type": "string",
@@ -629,10 +640,12 @@ const docTemplate = `{
                 },
                 "pl_intercept": {
                     "type": "number",
+                    "x-nullable": true,
                     "example": -1.4
                 },
                 "pl_slope": {
                     "type": "number",
+                    "x-nullable": true,
                     "example": -2.76
                 }
             }

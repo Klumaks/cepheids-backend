@@ -13,12 +13,12 @@ type SpectralClass struct {
 	Status      string    `gorm:"type:varchar(15);not null;default:'draft'" json:"-"`
 	Name        string    `gorm:"type:varchar(100);not null" json:"name"`
 	Description string    `gorm:"type:varchar(500)" json:"description"`
-	ImageKey    string    `gorm:"type:varchar(100)" json:"image_key"`
-	VideoKey    string    `gorm:"type:varchar(100)" json:"video_key"`
+	ImageKey    string    `gorm:"type:varchar(100);not null;default:''" json:"image_key"`
+	VideoKey    string    `gorm:"type:varchar(100);not null;default:''" json:"video_key"`
 	PlSlope     *float64  `gorm:"default:null" json:"pl_slope"`
 	PlIntercept *float64  `gorm:"default:null" json:"pl_intercept"`
 	CreatorID   uint      `gorm:"not null" json:"creator_id"`
-	CreatedAt   time.Time `json:"created_at"`
+	CreatedAt   time.Time `gorm:"not null" json:"created_at"`
 	UpdatedAt   time.Time `json:"updated_at"`
 
 	Creator User `gorm:"foreignKey:CreatorID;constraint:OnDelete:RESTRICT" json:"-"`

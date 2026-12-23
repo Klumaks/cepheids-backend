@@ -82,12 +82,11 @@ definitions:
       pl_intercept:
         example: -1.4
         type: number
+        x-nullable: true
       pl_slope:
         example: -2.76
         type: number
-    required:
-    - pl_intercept
-    - pl_slope
+        x-nullable: true
     type: object
 info:
   contact: {}
@@ -115,6 +114,17 @@ paths:
         in: query
         name: max_b
         type: number
+      - description: Номер страницы (по умолчанию 1)
+        in: query
+        minimum: 1
+        name: page
+        type: integer
+      - description: Размер страницы (по умолчанию 12)
+        in: query
+        maximum: 100
+        minimum: 1
+        name: limit
+        type: integer
       produces:
       - application/json
       responses:
@@ -307,7 +317,7 @@ paths:
           description: Лента пуста
         "500":
           description: Ошибка БД
-      summary: Первый опубликованный спектральный класс
+      summary: Первая карточка случайной ленты
       tags:
       - Спектральные классы
   /cepheids/feed/{id}:
@@ -318,7 +328,7 @@ paths:
         name: id
         required: true
         type: integer
-      - description: Следующий опубликованный класс; в конце переход к первому
+      - description: Следующая карточка текущего набора; после конца новый набор
         in: query
         name: next
         type: boolean

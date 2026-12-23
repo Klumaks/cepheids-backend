@@ -29,6 +29,7 @@ func StartServer() {
 		logrus.Fatal("ошибка инициализации MinIO: ", err)
 	}
 	h := handler.NewHandler(repo, minioClient, tokens)
+	h.FeedRedis = redisClient
 	r := gin.Default()
 	h.RegisterHandler(r)
 	r.GET("/swagger/*any", ginSwagger.WrapHandler(swaggerFiles.Handler))
